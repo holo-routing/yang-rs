@@ -14,7 +14,7 @@ use std::mem;
 use std::os::raw::{c_char, c_void};
 use std::slice;
 
-use crate::context::Context;
+use crate::context::{Context, ContextFlags};
 use crate::data::{Data, DataNodeRef};
 use crate::error::{Error, Result};
 use crate::iter::{
@@ -1319,6 +1319,37 @@ impl<'a> SchemaNode<'a> {
         } else {
             Some(priv_)
         }
+    }
+
+    /// Returns the name of the leaf(-list) type as written in the module,
+    /// prefix included (e.g. "yang:timestamp").
+    ///
+    /// Unlike [`SchemaLeafType::typedef_name`], this tells apart a typedef
+    /// that doesn't restrict its base type, which libyang compiles to the same
+    /// type as the base.
+    ///
+    /// Returns `None` unless the context was created with
+    /// [`ContextFlags::SET_PRIV_PARSED`].
+    pub fn parsed_type_name(&self) -> Option<&'a str> {
+        // Without this option, the private pointer holds user data, if any.
+        let options = self.context.get_options();
+        if !options.contains(ContextFlags::SET_PRIV_PARSED) {
+            return None;
+        }
+
+        let lysp = self.get_private()?;
+        let name = unsafe {
+            match self.kind() {
+                SchemaNodeKind::Leaf => {
+                    (*(lysp as *const ffi::lysp_node_leaf)).type_.name
+                }
+                SchemaNodeKind::LeafList => {
+                    (*(lysp as *const ffi::lysp_node_leaflist)).type_.name
+                }
+                _ => return None,
+            }
+        };
+        char_ptr_to_opt_str(name)
     }
 }
 

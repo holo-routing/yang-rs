@@ -610,6 +610,49 @@ fn schema_leaf_type_restrictions() {
 }
 
 #[test]
+fn schema_node_parsed_type_name() {
+    static MODULE: &str = r#"
+        module parsed-type-test {
+          yang-version 1.1;
+          namespace "urn:parsed-type-test";
+          prefix p;
+          import ietf-yang-types {
+            prefix yang;
+          }
+          leaf stamp {
+            type yang:timestamp;
+          }
+          leaf ticks {
+            type yang:timeticks;
+          }
+        }
+    "#;
+
+    let ctx = Context::new(
+        ContextFlags::NO_YANGLIBRARY | ContextFlags::SET_PRIV_PARSED,
+    )
+    .expect("Failed to create context");
+    SchemaModule::parse_string(&ctx, MODULE, SchemaInputFormat::YANG)
+        .expect("Failed to parse module");
+
+    // A typedef that doesn't restrict its base type is compiled to the same
+    // type as the base, unlike its parsed type name.
+    let snode = ctx.find_path("/parsed-type-test:stamp").unwrap();
+    let ltype = snode.leaf_type().unwrap();
+    assert_eq!(ltype.typedef_name().as_deref(), Some("timeticks"));
+    assert_eq!(snode.parsed_type_name(), Some("yang:timestamp"));
+    let snode = ctx.find_path("/parsed-type-test:ticks").unwrap();
+    assert_eq!(snode.parsed_type_name(), Some("yang:timeticks"));
+
+    // Non-leaf nodes and contexts without the option have no parsed type.
+    let ctx = create_test_context();
+    let snode = ctx.find_path("/yang-rs-test:types").unwrap();
+    assert_eq!(snode.parsed_type_name(), None);
+    let snode = ctx.find_path("/yang-rs-test:types/big").unwrap();
+    assert_eq!(snode.parsed_type_name(), None);
+}
+
+#[test]
 fn schema_node_validate_value() {
     let ctx = create_test_context();
 

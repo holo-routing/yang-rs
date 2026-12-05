@@ -82,6 +82,15 @@ bitflags! {
 
         /// When searching for schema, prefer searchdirs instead of user callback.
         const PREFER_SEARCHDIRS = ffi::LY_CTX_PREFER_SEARCHDIRS;
+
+        /// For all compiled schema nodes, set their private pointers to the
+        /// corresponding parsed nodes, as required by
+        /// [`SchemaNode::parsed_type_name`]. The private pointers must not be
+        /// changed with [`SchemaNode::set_private`] then.
+        ///
+        /// [`SchemaNode::parsed_type_name`]: crate::schema::SchemaNode::parsed_type_name
+        /// [`SchemaNode::set_private`]: crate::schema::SchemaNode::set_private
+        const SET_PRIV_PARSED = ffi::LY_CTX_SET_PRIV_PARSED;
     }
 }
 

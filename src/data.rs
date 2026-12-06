@@ -245,7 +245,7 @@ pub trait Data<'a> {
     /// with constant (*O(1)*) complexity (unless they are defined in
     /// top-level). Other predicates can still follow the aforementioned ones.
     fn find_xpath(&'a self, xpath: &str) -> Result<Set<'a, DataNodeRef<'a>>> {
-        let xpath = CString::new(xpath).unwrap();
+        let xpath = to_cstring(xpath)?;
         let mut set = std::ptr::null_mut();
         let set_ptr = &mut set;
 
@@ -272,7 +272,7 @@ pub trait Data<'a> {
     /// every path must have its module name as prefix or be the special `*`
     /// value for all the nodes.
     fn find_path(&'a self, path: &str) -> Result<DataNodeRef<'a>> {
-        let path = CString::new(path).unwrap();
+        let path = to_cstring(path)?;
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
 
@@ -293,7 +293,7 @@ pub trait Data<'a> {
     /// every path must have its module name as prefix or be the special `*`
     /// value for all the nodes.
     fn find_output_path(&'a self, path: &str) -> Result<DataNodeRef<'a>> {
-        let path = CString::new(path).unwrap();
+        let path = to_cstring(path)?;
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
 
@@ -552,7 +552,7 @@ impl<'a> DataTree<'a> {
         let mut ly_in = std::ptr::null_mut();
         let ret = match format {
             DataFormat::XML | DataFormat::JSON => unsafe {
-                cdata = CString::new(data.as_ref()).unwrap();
+                cdata = to_cstring(data.as_ref())?;
                 ffi::ly_in_new_memory(cdata.as_ptr() as _, &mut ly_in)
             },
             DataFormat::LYB => unsafe {
@@ -614,7 +614,7 @@ impl<'a> DataTree<'a> {
         let mut ly_in = std::ptr::null_mut();
         let ret = match format {
             DataFormat::XML | DataFormat::JSON => unsafe {
-                cdata = CString::new(data.as_ref()).unwrap();
+                cdata = to_cstring(data.as_ref())?;
                 ffi::ly_in_new_memory(cdata.as_ptr() as _, &mut ly_in)
             },
             DataFormat::LYB => unsafe {
@@ -691,7 +691,7 @@ impl<'a> DataTree<'a> {
         value: Option<&str>,
         output: bool,
     ) -> Result<Option<DataNodeRef<'_>>> {
-        let path = CString::new(path).unwrap();
+        let path = to_cstring(path)?;
         let mut rnode_root = std::ptr::null_mut();
         let mut rnode = std::ptr::null_mut();
         let rnode_root_ptr = &mut rnode_root;
@@ -700,7 +700,7 @@ impl<'a> DataTree<'a> {
 
         let value_ptr = match value {
             Some(value) => {
-                value_cstr = CString::new(value).unwrap();
+                value_cstr = to_cstring(value)?;
                 value_cstr.as_ptr()
             }
             None => std::ptr::null(),
@@ -1144,7 +1144,7 @@ impl<'a> DataTreeOwningRef<'a> {
             });
         }
         let mut ly_in = std::ptr::null_mut();
-        let cdata = CString::new(data.as_ref()).unwrap();
+        let cdata = to_cstring(data.as_ref())?;
         let ret =
             unsafe { ffi::ly_in_new_memory(cdata.as_ptr() as _, &mut ly_in) };
         if ret != ffi::LY_ERR::LY_SUCCESS {
@@ -1548,7 +1548,7 @@ impl<'a> DataNodeRef<'a> {
         module: Option<&SchemaModule<'_>>,
         name: &str,
     ) -> Result<DataNodeRef<'a>> {
-        let name_cstr = CString::new(name).unwrap();
+        let name_cstr = to_cstring(name)?;
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
 
@@ -1583,8 +1583,8 @@ impl<'a> DataNodeRef<'a> {
         name: &str,
         keys: &str,
     ) -> Result<DataNodeRef<'a>> {
-        let name_cstr = CString::new(name).unwrap();
-        let keys_cstr = CString::new(keys).unwrap();
+        let name_cstr = to_cstring(name)?;
+        let keys_cstr = to_cstring(keys)?;
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
         let options = 0;
@@ -1621,7 +1621,7 @@ impl<'a> DataNodeRef<'a> {
         name: &str,
         keys: &[impl AsRef<str>],
     ) -> Result<DataNodeRef<'a>> {
-        let name_cstr = CString::new(name).unwrap();
+        let name_cstr = to_cstring(name)?;
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
         let options = 0;
@@ -1629,8 +1629,8 @@ impl<'a> DataNodeRef<'a> {
         // Convert keys to raw pointers.
         let keys: Vec<CString> = keys
             .iter()
-            .map(|key| CString::new(key.as_ref()).unwrap())
-            .collect();
+            .map(|key| to_cstring(key.as_ref()))
+            .collect::<Result<_>>()?;
         let keys: Vec<*const c_void> = keys
             .iter()
             .map(|key| key.as_ptr() as *const c_void)
@@ -1667,7 +1667,7 @@ impl<'a> DataNodeRef<'a> {
         value: Option<&str>,
         output: bool,
     ) -> Result<()> {
-        let name_cstr = CString::new(name).unwrap();
+        let name_cstr = to_cstring(name)?;
         let value_cstr;
         let mut options = 0;
         if output {
@@ -1676,7 +1676,7 @@ impl<'a> DataNodeRef<'a> {
 
         let value_ptr = match value {
             Some(value) => {
-                value_cstr = CString::new(value).unwrap();
+                value_cstr = to_cstring(value)?;
                 value_cstr.as_ptr()
             }
             None => std::ptr::null(),

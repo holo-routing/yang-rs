@@ -453,6 +453,35 @@ fn data_validate() {
 }
 
 #[test]
+fn data_nul_character() {
+    let ctx = create_context();
+    let mut dtree1 = parse_json_data(&ctx, JSON_TREE1);
+
+    let error = DataTree::parse_string(
+        &ctx,
+        "{}\0",
+        DataFormat::JSON,
+        DataParserFlags::NO_VALIDATION,
+        DataValidationFlags::empty(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.msg.as_deref(),
+        Some("Invalid NUL character in input.")
+    );
+    assert!(dtree1
+        .find_path("/ietf-interfaces:interfaces/interface[name='eth/0/0']\0")
+        .is_err());
+    assert!(dtree1
+        .new_path(
+            "/ietf-interfaces:interfaces/interface[name='eth/0/0']/description",
+            Some("a\0b"),
+            false,
+        )
+        .is_err());
+}
+
+#[test]
 fn data_duplicate_tree() {
     let ctx = create_context();
     let dtree1 = parse_json_data(&ctx, JSON_TREE1);

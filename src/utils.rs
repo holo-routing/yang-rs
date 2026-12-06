@@ -4,9 +4,19 @@
 // SPDX-License-Identifier: MIT
 //
 
+use crate::error::{Error, Result};
 use libyang5_sys as ffi;
-use std::ffi::CStr;
+use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+
+/// Convert string to C String, failing if it contains a NUL character.
+pub(crate) fn to_cstring(string: impl Into<Vec<u8>>) -> Result<CString> {
+    CString::new(string).map_err(|_| Error {
+        errcode: ffi::LY_ERR::LY_EINVAL,
+        msg: Some("Invalid NUL character in input.".to_owned()),
+        ..Default::default()
+    })
+}
 
 /// Convert C String to owned string.
 pub(crate) fn char_ptr_to_string(c_str: *const c_char, free: bool) -> String {

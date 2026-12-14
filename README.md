@@ -28,7 +28,7 @@ For raw FFI bindings for libyang, see [libyang5-sys].
 
 ```toml
 [dependencies]
-yang5 = "0.7"
+yang5 = "0.8"
 ```
 ## Design Goals
 * Provide high-level bindings for libyang using idiomatic Rust

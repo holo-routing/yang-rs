@@ -482,6 +482,181 @@ fn data_nul_character() {
 }
 
 #[test]
+fn data_parse_subtree() {
+    let ctx = create_test_context();
+    for (format, data) in [
+        (DataFormat::JSON, r#"{"counter": 5}"#),
+        (
+            DataFormat::XML,
+            r#"<counter xmlns="urn:yang-rs:test">5</counter>"#,
+        ),
+    ] {
+        let dtree = DataTree::parse_subtree(
+            &ctx,
+            Some("/yang-rs-test:types"),
+            data,
+            format,
+            DataParserFlags::STRICT,
+        )
+        .expect("Failed to parse subtree");
+        assert_eq!(
+            dtree
+                .find_path("/yang-rs-test:types/counter")
+                .unwrap()
+                .value_canonical()
+                .as_deref(),
+            Some("5")
+        );
+        // Parsing does not add the default timeout.
+        assert!(dtree.find_path("/yang-rs-test:types/timeout").is_err());
+    }
+    for (format, data) in [
+        (DataFormat::JSON, r#"{"yang-rs-test:types":{"counter":5}}"#),
+        (
+            DataFormat::XML,
+            r#"<types xmlns="urn:yang-rs:test"><counter>5</counter></types>"#,
+        ),
+    ] {
+        let dtree = DataTree::parse_subtree(
+            &ctx,
+            None,
+            data,
+            format,
+            DataParserFlags::STRICT,
+        )
+        .expect("Failed to parse top-level nodes");
+        assert!(dtree.find_path("/yang-rs-test:types/counter").is_ok());
+    }
+}
+
+#[test]
+fn data_parse_subtree_addressed_keys() {
+    let ctx = create_context();
+    for (path, keys, bodies) in [
+        (
+            "/ietf-interfaces:interfaces/interface[name='eth0']",
+            1,
+            vec![
+                (DataFormat::JSON, r#"{"description":"test"}"#),
+                (DataFormat::JSON, r#"{"name":"eth0","description":"test"}"#),
+                (DataFormat::JSON, r#"{"name":"eth0","name":"eth0","description":"test"}"#),
+                (DataFormat::XML, r#"<description xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">test</description>"#),
+                (DataFormat::XML, r#"<name xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">eth0</name><description xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">test</description>"#),
+            ],
+        ),
+        (
+            "/ietf-routing:routing/control-plane-protocols/control-plane-protocol[type='ietf-routing:direct'][name='main']",
+            2,
+            vec![
+                (DataFormat::JSON, r#"{"description":"test"}"#),
+                (DataFormat::JSON, r#"{"type":"ietf-routing:direct","name":"main","description":"test"}"#),
+                (DataFormat::JSON, r#"{"name":"main","description":"test"}"#),
+                (DataFormat::XML, r#"<description xmlns="urn:ietf:params:xml:ns:yang:ietf-routing">test</description>"#),
+                (DataFormat::XML, r#"<type xmlns="urn:ietf:params:xml:ns:yang:ietf-routing" xmlns:rt="urn:ietf:params:xml:ns:yang:ietf-routing">rt:direct</type><name xmlns="urn:ietf:params:xml:ns:yang:ietf-routing">main</name><description xmlns="urn:ietf:params:xml:ns:yang:ietf-routing">test</description>"#),
+            ],
+        ),
+    ] {
+        for (format, body) in bodies {
+            let parser_options = if matches!(format, DataFormat::JSON) {
+                DataParserFlags::STRICT
+            } else {
+                DataParserFlags::empty()
+            };
+            let dtree = DataTree::parse_subtree(
+                &ctx,
+                Some(path),
+                body,
+                format,
+                parser_options,
+            )
+            .expect("Failed to parse list children");
+            let dnode = dtree.find_path(path).unwrap();
+            assert_eq!(dnode.list_keys().count(), keys);
+            assert_eq!(dnode.children().count(), keys + 1);
+            assert_eq!(
+                dtree.find_path(&format!("{}/description", path))
+                    .unwrap()
+                    .value_canonical()
+                    .as_deref(),
+                Some("test")
+            );
+        }
+    }
+}
+
+#[test]
+fn data_parse_subtree_errors() {
+    let ctx = create_context();
+    let interface = "/ietf-interfaces:interfaces/interface[name='eth0']";
+    let protocol = "/ietf-routing:routing/control-plane-protocols/control-plane-protocol[type='ietf-routing:direct'][name='main']";
+    for (path, format, data) in [
+        (Some(interface), DataFormat::JSON, r#"{"name":"eth1"}"#),
+        (Some(interface), DataFormat::JSON, r#"{"name":"eth0","name":"eth1"}"#),
+        (Some(interface), DataFormat::XML, r#"<name xmlns="urn:ietf:params:xml:ns:yang:ietf-interfaces">eth1</name>"#),
+        (Some(protocol), DataFormat::JSON, r#"{"name":"other"}"#),
+        (Some(protocol), DataFormat::JSON, r#"{"type":"ietf-routing:static"}"#),
+        (Some(protocol), DataFormat::XML, r#"<name xmlns="urn:ietf:params:xml:ns:yang:ietf-routing">other</name>"#),
+        (Some(protocol), DataFormat::XML, r#"<type xmlns="urn:ietf:params:xml:ns:yang:ietf-routing" xmlns:rt="urn:ietf:params:xml:ns:yang:ietf-routing">rt:static</type>"#),
+        (Some("/ietf-routing:routing/control-plane-protocols/control-plane-protocol[type='ietf-routing:direct']"), DataFormat::JSON, "{}"),
+        (Some("/ietf-interfaces:interfaces/interface[name='eth0']/enabled"), DataFormat::JSON, "{}"),
+        (Some(interface), DataFormat::JSON, r#"{"enabled":"invalid"}"#),
+        (Some(interface), DataFormat::JSON, "{"),
+        (Some(interface), DataFormat::XML, "<"),
+        (Some(interface), DataFormat::JSON, "{}\0"),
+        (Some(interface), DataFormat::XML, "\0"),
+        (None, DataFormat::JSON, "{}\0"),
+    ] {
+        assert!(DataTree::parse_subtree(
+            &ctx,
+            path,
+            data,
+            format,
+            DataParserFlags::empty(),
+        )
+        .is_err(), "Accepted invalid data: {:?}", data);
+    }
+}
+
+#[test]
+fn data_parse_subtree_lyb_rejected() {
+    let ctx = create_context();
+    for path in [None, Some("/ietf-interfaces:interfaces"), Some("invalid")] {
+        for data in [b"".as_slice(), b"lyb"] {
+            let error = DataTree::parse_subtree(
+                &ctx,
+                path,
+                data,
+                DataFormat::LYB,
+                DataParserFlags::empty(),
+            )
+            .expect_err("Accepted LYB subtree input");
+            assert_eq!(
+                error.msg.as_deref(),
+                Some("Subtree parsing supports JSON and XML only.")
+            );
+        }
+    }
+}
+
+#[test]
+fn data_parse_subtree_strict() {
+    let ctx = create_test_context();
+    for (path, data) in [
+        (Some("/yang-rs-test:types"), r#"{"unknown":5}"#),
+        (None, r#"{"yang-rs-test:unknown":{}}"#),
+    ] {
+        assert!(DataTree::parse_subtree(
+            &ctx,
+            path,
+            data,
+            DataFormat::JSON,
+            DataParserFlags::STRICT,
+        )
+        .is_err());
+    }
+}
+
+#[test]
 fn data_duplicate_tree() {
     let ctx = create_context();
     let dtree1 = parse_json_data(&ctx, JSON_TREE1);

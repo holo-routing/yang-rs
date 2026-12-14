@@ -600,6 +600,126 @@ impl<'a> DataTree<'a> {
         )
     }
 
+    /// Parse input data holding the children of a container or list instance.
+    ///
+    /// The returned tree includes the node at `path` and its ancestors. If
+    /// `path` is `None`, the input holds top-level nodes. Only JSON and XML are
+    /// supported; LYB is rejected before parsing.
+    ///
+    /// The addressed list entry's keys may be omitted from the input or
+    /// repeated with the values given in the path; conflicting values are an
+    /// error. Each addressed key is kept only once. With strict XML parsing,
+    /// a repeated first key of a multi-key list is rejected by the parser's
+    /// key-order check before a differing value can be compared with the path.
+    /// Keys in nested lists are left to complete-tree validation.
+    ///
+    /// Parser options are applied with `DataParserFlags::NO_VALIDATION`: no
+    /// datastore validation is performed and no default nodes are added.
+    /// Validate the complete tree after merging the parsed data into it.
+    pub fn parse_subtree(
+        context: &'a Context,
+        path: Option<&str>,
+        data: impl AsRef<[u8]>,
+        format: DataFormat,
+        parser_options: DataParserFlags,
+    ) -> Result<DataTree<'a>> {
+        if matches!(format, DataFormat::LYB) {
+            return Err(Error {
+                errcode: ffi::LY_ERR::LY_EINVAL,
+                msg: Some(
+                    "Subtree parsing supports JSON and XML only.".to_owned(),
+                ),
+                ..Default::default()
+            });
+        }
+        let parser_options = parser_options | DataParserFlags::NO_VALIDATION;
+        let Some(path) = path else {
+            return Self::parse_string(
+                context,
+                data,
+                format,
+                parser_options,
+                DataValidationFlags::empty(),
+            );
+        };
+
+        // Parse the children under a temporary instance of the parent.
+        let scratch = DataTreeOwningRef::new_path(context, path, None, false)?;
+        let parent = scratch.noderef();
+        if !matches!(
+            parent.schema().kind(),
+            SchemaNodeKind::Container | SchemaNodeKind::List
+        ) {
+            return Err(Error {
+                errcode: ffi::LY_ERR::LY_EINVAL,
+                msg: Some("Parent isn't a container or list.".to_owned()),
+                ..Default::default()
+            });
+        }
+
+        // Create input handler.
+        let cdata = to_cstring(data.as_ref())?;
+        let mut ly_in = std::ptr::null_mut();
+        let ret =
+            unsafe { ffi::ly_in_new_memory(cdata.as_ptr() as _, &mut ly_in) };
+        if ret != ffi::LY_ERR::LY_SUCCESS {
+            return Err(Error::new(context));
+        }
+
+        // SAFETY: scratch owns the parent and the parsed children; the input
+        // buffer remains alive until the input handler is freed.
+        let ret = unsafe {
+            ffi::lyd_parse_data(
+                context.raw,
+                parent.raw,
+                ly_in,
+                format as u32,
+                parser_options.bits(),
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        unsafe { ffi::ly_in_free(ly_in, 0) };
+        if ret != ffi::LY_ERR::LY_SUCCESS {
+            return Err(Error::new(context));
+        }
+
+        // Keep only the path's keys. Parsed keys cannot be unlinked from a
+        // list, so move the other children under a clean parent instead.
+        let dtree = DataTreeOwningRef::new_path(context, path, None, false)?;
+        let dnode = dtree.noderef();
+        for child in parent.children().collect::<Vec<_>>() {
+            if child.schema().is_list_key() {
+                let value = child.value_canonical();
+                let expected = dnode
+                    .list_keys()
+                    .find(|key| key.schema() == child.schema())
+                    .and_then(|key| key.value_canonical());
+                if value != expected {
+                    return Err(Error {
+                        errcode: ffi::LY_ERR::LY_EVALID,
+                        msg: Some(format!(
+                            "List key \"{}\" is \"{}\" in the data but \"{}\" in the path.",
+                            child.schema().name(),
+                            value.unwrap_or_default(),
+                            expected.unwrap_or_default()
+                        )),
+                        ..Default::default()
+                    });
+                }
+            } else {
+                // SAFETY: both trees are alive. libyang unlinks the child
+                // from scratch before inserting it under dnode.
+                let ret =
+                    unsafe { ffi::lyd_insert_child(dnode.raw, child.raw) };
+                if ret != ffi::LY_ERR::LY_SUCCESS {
+                    return Err(Error::new(context));
+                }
+            }
+        }
+        Ok(dtree.tree)
+    }
+
     fn _parse_op_string(
         context: &'a Context,
         data: impl AsRef<[u8]>,

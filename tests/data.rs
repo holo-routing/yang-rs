@@ -5,6 +5,7 @@ use yang5::data::{
     DataOperation, DataParserFlags, DataPrinterFlags, DataTree,
     DataTreeOwningRef, DataValidationFlags,
 };
+use yang5::ffi;
 
 static SEARCH_DIR: &str = "./assets/yang/";
 static YANG_LIBRARY_FILE: &str = "./assets/data/lib.json";
@@ -392,6 +393,38 @@ fn data_find_action_output_path() {
     assert!(dtree2
         .find_output_path("/ietf-mpls-ldp:mpls-ldp-clear-peer/protocol-name")
         .is_ok());
+}
+
+#[test]
+fn data_find_empty_tree() {
+    let ctx = create_context();
+    let dtree = DataTree::new(&ctx);
+
+    assert_eq!(
+        dtree
+            .find_xpath("/ietf-interfaces:interfaces/interface")
+            .expect("Failed to lookup data")
+            .count(),
+        0
+    );
+    assert_eq!(
+        dtree
+            .find_path("/ietf-interfaces:interfaces")
+            .map(|_| ())
+            .unwrap_err()
+            .errcode,
+        ffi::LY_ERR::LY_ENOTFOUND
+    );
+    assert_eq!(
+        dtree
+            .find_output_path(
+                "/ietf-routing:routing/ribs/rib[name='default']/active-route"
+            )
+            .map(|_| ())
+            .unwrap_err()
+            .errcode,
+        ffi::LY_ERR::LY_ENOTFOUND
+    );
 }
 
 #[test]

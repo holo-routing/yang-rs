@@ -246,6 +246,9 @@ pub trait Data<'a> {
     /// top-level). Other predicates can still follow the aforementioned ones.
     fn find_xpath(&'a self, xpath: &str) -> Result<Set<'a, DataNodeRef<'a>>> {
         let xpath = to_cstring(xpath)?;
+        if self.raw().is_null() {
+            return Ok(Set::new(self.tree(), &[]));
+        }
         let mut set = std::ptr::null_mut();
         let set_ptr = &mut set;
 
@@ -273,6 +276,12 @@ pub trait Data<'a> {
     /// value for all the nodes.
     fn find_path(&'a self, path: &str) -> Result<DataNodeRef<'a>> {
         let path = to_cstring(path)?;
+        if self.raw().is_null() {
+            return Err(Error {
+                errcode: ffi::LY_ERR::LY_ENOTFOUND,
+                ..Default::default()
+            });
+        }
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
 
@@ -294,6 +303,12 @@ pub trait Data<'a> {
     /// value for all the nodes.
     fn find_output_path(&'a self, path: &str) -> Result<DataNodeRef<'a>> {
         let path = to_cstring(path)?;
+        if self.raw().is_null() {
+            return Err(Error {
+                errcode: ffi::LY_ERR::LY_ENOTFOUND,
+                ..Default::default()
+            });
+        }
         let mut rnode = std::ptr::null_mut();
         let rnode_ptr = &mut rnode;
 

@@ -1226,3 +1226,25 @@ fn data_validate_using_yang_library() {
     assert!(dtree1.validate(DataValidationFlags::PRESENT).is_err());
     assert!(dtree3.is_ok());
 }
+
+#[test]
+fn data_long_path() {
+    let ctx = create_context();
+    let name = "x".repeat(5000);
+    let list = format!("/ietf-interfaces:interfaces/interface[name='{name}']");
+
+    let mut dtree = DataTree::new(&ctx);
+    dtree
+        .new_path(&list, None, false)
+        .expect("Failed to edit data tree");
+
+    let paths = dtree.traverse().map(|dnode| dnode.path());
+    assert_eq!(
+        paths.collect::<Vec<_>>(),
+        [
+            "/ietf-interfaces:interfaces".to_owned(),
+            list.clone(),
+            format!("{list}/name"),
+        ]
+    );
+}

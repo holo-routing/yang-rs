@@ -7,7 +7,7 @@
 //! YANG instance data.
 
 use bitflags::bitflags;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use std::ffi::CStr;
 use std::ffi::CString;
 use std::mem::ManuallyDrop;
@@ -1548,17 +1548,17 @@ impl<'a> DataNodeRef<'a> {
 
     /// Generate path of the given node.
     pub fn path(&self) -> String {
-        let mut buf: [c_char; 4096] = [0; 4096];
-
+        // Let libyang allocate the buffer: a path that does not fit into a
+        // given one is cut off without an error.
         let pathtype = ffi::LYD_PATH_TYPE::LYD_PATH_STD;
         let ret = unsafe {
-            ffi::lyd_path(self.raw, pathtype, buf.as_mut_ptr(), buf.len())
+            ffi::lyd_path(self.raw, pathtype, std::ptr::null_mut(), 0)
         };
         if ret.is_null() {
             panic!("Failed to generate path of the data node");
         }
 
-        char_ptr_to_string(buf.as_ptr(), false)
+        char_ptr_to_string(ret, true)
     }
 
     /// Node's value (canonical string representation).
